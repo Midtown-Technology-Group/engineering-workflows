@@ -1,46 +1,57 @@
 # Engineering workflows
 
-Public-safe reusable CI infrastructure. Agent policy is maintained separately;
-repository build and test gates remain authoritative.
+Public-safe reusable CI infrastructure. Agent policy is maintained separately.
+Repository build and test gates remain authoritative.
 
 ## Sonar scan
 
-Call `.github/workflows/sonar.yml` at an immutable reviewed commit after your
-existing tests. Supply project-key, organization, the exact-run coverage artifact
-name (when available), and an explicitly selected `SONAR_TOKEN` secret. Never use
-`secrets: inherit`. Caller coverage downloads to `.sonar-coverage/`; configure
-repo-owned `sonar-project.properties` to reference those paths. Coverage must be
-produced from the same commit as the scanner: set the coverage checkout ref to
-`${{ github.event.pull_request.head.sha || github.sha }}`. Existing integration
-tests can continue testing GitHub's merge candidate separately.
+Start with the [Python caller](examples/python/ci.yml) and its
+[sonar-project.properties](examples/python/sonar-project.properties).
+On pull requests, the example keeps integration tests on GitHub's merge
+candidate. Coverage and analysis use the PR head for same-repository PRs
+and the pushed commit for the default branch. Fork PRs run only integration
+tests.
 
-```yaml
-sonar:
-  permissions:
-    contents: read
-  needs: coverage
-  if: (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) || github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
-  uses: Midtown-Technology-Group/engineering-workflows/.github/workflows/sonar.yml@REVIEWED_COMMIT_SHA
-  with:
-    project-key: YOUR_VERIFIED_KEY
-    organization: YOUR_ORGANIZATION
-    coverage-artifact: sonar-coverage
-  secrets:
-    SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
-```
+1. Use a workflow triggered by `pull_request` and pushes to your default
+   branch. Add `coverage` and `sonar` alongside your existing tests. Replace
+   `integration` in `sonar.needs` with your test job ID. Give both new jobs
+   only `contents: read` and keep their event conditions. Pin actions and
+   reusable workflows to reviewed commit SHAs.
+2. Set `project-key` and `organization` to the verified Sonar values. Pass
+   only `SONAR_TOKEN` to the [shared workflow](.github/workflows/sonar.yml).
+   Never use `secrets: inherit` or `pull_request_target`.
+3. Adapt the dependency installation and test commands to your project.
+   Keep the coverage checkout at `${{ github.event.pull_request.head.sha || github.sha }}`.
+   If a job already uploads a report for that revision in the same run,
+   reuse it in `sonar.needs` and pass its artifact name as `coverage-artifact`.
+4. Merge the example property into `sonar-project.properties` at the repository
+   root. Match the report filename under `.sonar-coverage/`, where the shared
+   workflow downloads the artifact.
 
-Python: generate coverage XML and configure `sonar.python.coverage.reportPaths`.
-JavaScript/TypeScript: generate LCOV and configure `sonar.javascript.lcov.reportPaths`.
-Go: generate coverprofile and configure `sonar.go.coverage.reportPaths`.
-Test commands and source/test exclusions belong to each repository. Specialized
-compiled-language scanners remain repo-specific; do not force them into this CLI.
+**Without coverage**, omit the `coverage` job and `coverage-artifact` input.
+Set `sonar.needs` to your test job alone. Keep the root
+`sonar-project.properties` with your source settings and omit the report path.
 
-Stage CI/config and prove reports before disabling automatic analysis. Enable only
-one scan mode; verify the first CI scan's revision and imported coverage. Start
-new-code gates without masking the existing backlog. A missing receipt or pending
-provider result is unavailable evidence, never a clean scan. Fork PRs are kept
-secret-free; this workflow does not use pull_request_target or execute caller shell.
+| Report | Property in `sonar-project.properties` |
+| --- | --- |
+| Python XML | `sonar.python.coverage.reportPaths` |
+| JavaScript or TypeScript LCOV | `sonar.javascript.lcov.reportPaths` |
+| Go coverprofile | `sonar.go.coverage.reportPaths` |
 
-The scanner waits at most five minutes for the quality gate and preserves its CE
-task receipt even on failure. Agent feedback uses the completed analysis identity.
-Coverage is not fabricated when a repository has no tests or supported source.
+Keep source and test exclusions and specialized compiled-language scanners
+in the caller repository. The shared workflow does not run caller shell commands.
+
+## Verify the first scan
+
+Before switching from automatic analysis, stage the workflow and configuration.
+If you supply coverage, generate the report locally and check that it covers
+the expected source files. Keep only one analysis mode active.
+
+After the first CI scan, confirm the revision and any expected coverage in Sonar.
+A nonempty artifact alone does not prove that Sonar imported the report.
+Apply new-code gates without masking the existing backlog.
+
+The scanner waits up to five minutes for the quality gate and attempts to
+preserve the compute task receipt even on failure. Use the completed analysis
+identity for feedback. A missing receipt or pending result leaves the scan
+unverified.
