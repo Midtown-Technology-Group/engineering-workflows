@@ -55,3 +55,18 @@ The scanner waits up to five minutes for the quality gate and attempts to
 preserve the compute task receipt even on failure. Use the completed analysis
 identity for feedback. A missing receipt or pending result leaves the scan
 unverified.
+
+## Run the workflow tests locally
+
+From the repository root, use Python 3.12 and PyYAML as in
+[Validate workflows](.github/workflows/validate.yml).
+
+```sh
+python -m pip install pyyaml==6.0.3
+python -m unittest -v
+```
+
+Share the commit, test count and result. To reproduce a failure, use the
+dotted name in parentheses with `python -m unittest -v <name>`. If you copied
+the name from CI's `discover -s tests` output, prepend `tests.` to it.
+The [secret checks](SECRET-SCANNING.md) run separately.
